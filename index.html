@@ -2961,6 +2961,7 @@ async function vAllLeadsDoctor(v){
   hdr.innerHTML=`<div style="font-size:16px;font-weight:600;flex:1">All Leads</div>
   <select class="inp" id="aldStatus" style="max-width:180px;margin-bottom:0"><option value="">All Statuses</option><option value="with_doctor">With Doctor</option><option value="prescribed">Prescribed</option><option value="converted">Converted</option><option value="rejected">Rejected</option></select>
   <select class="inp" id="aldType" style="max-width:160px;margin-bottom:0"><option value="">All Types</option><option value="direct">Doctor Direct</option><option value="agent">Agent-Referred</option></select>
+  <select class="inp" id="aldAgent" style="max-width:180px;margin-bottom:0"><option value="">All Agents</option></select>
   <input class="inp" id="aldSearch" placeholder="Search name, phone, #…" style="max-width:240px;margin-bottom:0">
   <button class="btn btn-sm" style="background:var(--green-bg);color:var(--green);border-color:var(--green-bd)" id="aldExport">📥 Export</button>`;
   v.appendChild(hdr);
@@ -2970,9 +2971,18 @@ async function vAllLeadsDoctor(v){
   const{data,error}=await sb.from('leads').select(SEL).eq('is_archived',false).order('created_at',{ascending:false}).limit(3000);
   if(error){tw.innerHTML=`<div style="padding:40px;text-align:center;color:var(--red)">Failed to load: ${error.message}</div>`;return;}
   const allLeads=data||[];
+  // Populate agent filter from loaded leads
+  const agentSet=new Map();
+  allLeads.forEach(l=>{
+    const isDirect=['direct','doctor_claimed'].includes(l.consultation_type);
+    const name=isDirect&&l.doctor_name?l.doctor_name:l.agent_name;
+    if(name&&!agentSet.has(name))agentSet.set(name,name);
+  });
+  const aldAgentEl=$('aldAgent');
+  if(aldAgentEl){[...agentSet.keys()].sort().forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;aldAgentEl.appendChild(o);});}
   function renderTable(list){
     tw.innerHTML=`<table><thead><tr>
-      <th>Date</th><th>#</th><th>Patient</th><th>Phone</th><th>Type</th><th>Source / Campaign</th><th>Agent</th><th>Status</th><th>Prescription</th><th>Actioned</th><th>Actions</th>
+      <th>Date</th><th>#</th><th>Patient</th><th>Phone</th><th>Type</th><th>Source / Campaign</th><th>Agent</th><th>Scheduled Consult.</th><th>Status</th><th>Prescription</th><th>Actioned</th><th>Actions</th>
     </tr></thead><tbody>${list.length?list.map(l=>{
       const cp=l.client_profiles;const rx=l.prescriptions?.find(p=>p.is_current);
       const isDirect=['direct','doctor_claimed'].includes(l.consultation_type);
@@ -2981,6 +2991,7 @@ async function vAllLeadsDoctor(v){
       const src=[l.campaign,l.platform].filter(Boolean).join(' · ')||'—';
       const actionBadge=l.doctor_action==='approved'?`<span class="bdg" style="background:var(--green-bg);color:var(--green);border-color:var(--green-bd);font-size:10px">✓ Prescribed</span>`:l.doctor_action==='rejected'?`<span class="bdg" style="background:var(--red-bg);color:var(--red);border-color:var(--red-bd);font-size:10px">✕ Rejected</span>`:l.doctor_action==='followup'?`<span class="bdg" style="background:var(--amber-bg);color:var(--amber);border-color:var(--amber-bd);font-size:10px">🩺 Follow-up</span>`:l.status==='converted'?`<span class="bdg" style="background:var(--green-bg);color:var(--green);border-color:var(--green-bd);font-size:10px">✅ Converted</span>`:`<span class="bdg s-${l.status}" style="font-size:10px">${SL[l.status]||l.status}</span>`;
       const canPrescribe=l.status==='with_doctor';const canConvert=l.status==='prescribed';
+      const consultCell=l.followup_date?`<span style="font-size:11px;font-family:'DM Mono',monospace;color:var(--blue);white-space:nowrap">${fmtD(l.followup_date)}</span>`:'<span style="color:var(--tx3)">—</span>';
       return`<tr>
         <td style="font-size:11px;font-family:'DM Mono',monospace;color:var(--tx3);white-space:nowrap">${fmtD(l.created_at)}</td>
         <td style="font-family:'DM Mono',monospace;font-size:11px;color:var(--tx3)">${l.lead_number||'—'}</td>
@@ -2989,6 +3000,7 @@ async function vAllLeadsDoctor(v){
         <td>${typeBadge}</td>
         <td style="font-size:11px;color:var(--tx3)">${src}</td>
         <td>${agentCell}</td>
+        <td>${consultCell}</td>
         <td>${actionBadge}</td>
         <td style="font-size:12px;color:${rx?'var(--green)':'var(--tx3)'};font-weight:${rx?'500':'400'}">${rx?.product||'—'}${rx?.dosage_notes?`<div style="font-size:10px;color:var(--tx3)">${rx.dosage_notes}</div>`:''}</td>
         <td style="font-size:11px;font-family:'DM Mono',monospace;color:var(--tx3);white-space:nowrap">${l.doctor_action_at?fmtDT(l.doctor_action_at):'—'}</td>
@@ -2997,7 +3009,7 @@ async function vAllLeadsDoctor(v){
           ${canPrescribe?`<button class="btn btn-green btn-sm" data-ald-rx="${l.id}" style="margin-left:4px">${l.doctor_action==='followup'?'Follow-up':'Prescribe'}</button>`:''}
           ${canConvert?`<button class="btn btn-green btn-sm" data-ald-cv="${l.id}" style="margin-left:4px">Convert</button>`:''}
         </td>
-      </tr>`;}).join(''):'<tr><td colspan="11" style="text-align:center;padding:40px;color:var(--tx3)">No leads found</td></tr>'}</tbody></table>`;
+      </tr>`;}).join(''):'<tr><td colspan="12" style="text-align:center;padding:40px;color:var(--tx3)">No leads found</td></tr>'}</tbody></table>`;
     tw.querySelectorAll('[data-ald-view]').forEach(btn=>{const l=allLeads.find(x=>x.id===btn.dataset.aldView);if(l)btn.addEventListener('click',()=>openProfile(l));});
     tw.querySelectorAll('[data-ald-rx]').forEach(btn=>{const l=allLeads.find(x=>x.id===btn.dataset.aldRx);if(l)btn.addEventListener('click',()=>openPrescribe(l));});
     tw.querySelectorAll('[data-ald-cv]').forEach(btn=>{const l=allLeads.find(x=>x.id===btn.dataset.aldCv);if(l)btn.addEventListener('click',()=>openConvert(l,'doctor'));});
@@ -3006,22 +3018,26 @@ async function vAllLeadsDoctor(v){
     const q=($('aldSearch')?.value||'').trim().toLowerCase();
     const sf=$('aldStatus')?.value||'';
     const tf=$('aldType')?.value||'';
+    const af=$('aldAgent')?.value||'';
     return allLeads.filter(l=>{
       const isDirect=['direct','doctor_claimed'].includes(l.consultation_type);
       const matchType=!tf||(tf==='direct'?isDirect:!isDirect);
       const matchStatus=!sf||(sf==='rejected'?l.doctor_action==='rejected':l.status===sf);
       const matchSearch=!q||(l.client_profiles?.full_name||'').toLowerCase().includes(q)||(l.phone||'').includes(q)||(l.lead_number||'').toLowerCase().includes(q)||(l.agent_name||'').toLowerCase().includes(q);
-      return matchType&&matchStatus&&matchSearch;
+      const displayAgent=isDirect&&l.doctor_name?l.doctor_name:l.agent_name||'';
+      const matchAgent=!af||displayAgent===af;
+      return matchType&&matchStatus&&matchSearch&&matchAgent;
     });
   }
   renderTable(allLeads);
   $('aldSearch')?.addEventListener('input',()=>renderTable(getFiltered()));
   $('aldStatus')?.addEventListener('change',()=>renderTable(getFiltered()));
   $('aldType')?.addEventListener('change',()=>renderTable(getFiltered()));
+  $('aldAgent')?.addEventListener('change',()=>renderTable(getFiltered()));
   $('aldExport')?.addEventListener('click',()=>{
     const list=getFiltered();
-    const rows=[['Date','Lead #','Patient','Phone','Type','Campaign','Platform','Agent','Status','Prescription','Actioned At']];
-    list.forEach(l=>{const cp=l.client_profiles;const rx=l.prescriptions?.find(p=>p.is_current);const isDirect=['direct','doctor_claimed'].includes(l.consultation_type);rows.push([fmtD(l.created_at),l.lead_number||'',cp?.full_name||'',l.phone||'',isDirect?'Direct':'Agent',l.campaign||'',l.platform||'',l.agent_name||'',SL[l.status]||l.status,rx?.product||'',l.doctor_action_at?fmtDT(l.doctor_action_at):'']);});
+    const rows=[['Date','Lead #','Patient','Phone','Type','Campaign','Platform','Agent','Scheduled Consult.','Status','Prescription','Actioned At']];
+    list.forEach(l=>{const cp=l.client_profiles;const rx=l.prescriptions?.find(p=>p.is_current);const isDirect=['direct','doctor_claimed'].includes(l.consultation_type);rows.push([fmtD(l.created_at),l.lead_number||'',cp?.full_name||'',l.phone||'',isDirect?'Direct':'Agent',l.campaign||'',l.platform||'',l.agent_name||'',l.followup_date?fmtD(l.followup_date):'',SL[l.status]||l.status,rx?.product||'',l.doctor_action_at?fmtDT(l.doctor_action_at):'']);});
     const ws=XLSX.utils.aoa_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'My Leads');XLSX.writeFile(wb,`my_leads_${new Date().toISOString().slice(0,10)}.xlsx`);
   });
 }
